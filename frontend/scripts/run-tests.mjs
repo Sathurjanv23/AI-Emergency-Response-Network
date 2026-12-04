@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { loadTsModule } from './ts-test-loader.mjs';
 
 // Project validation logic (mirrored from lib/project-validation for fast ESM runner)
 export function validateProjectName(name) {
@@ -2119,6 +2120,293 @@ it('Journey Test 18: Security - XSS defense through React JSX text escaping for 
   // React renders raw strings safely as text nodes rather than parsing HTML
   const escapeAsText = (text) => String(text);
   assert.strictEqual(escapeAsText(maliciousInput), '<script>alert("xss")</script><img src=x onerror=alert(1)>');
+});
+
+// ─── Feature 07 Task 07.1.1: Typed Traceability API & Foundation Tests ─────────
+
+const traceabilityApiMod = loadTsModule('lib/api/traceability.ts');
+const traceabilityUtilsMod = loadTsModule('lib/traceability-utils.ts');
+const { traceabilityApi, normalizeTraceabilityError, mapTraceabilityApiError } = traceabilityApiMod;
+const {
+  isValidArtifactCombination,
+  getAllowedTargetArtifactTypes,
+  getAllowedLinkTypes,
+  isSelfLink,
+  validateCreateTraceabilityLinkInput,
+  getArtifactTypeLabel,
+  getLinkTypeLabel,
+  getLinkStatusLabel,
+  isExternalArtifactType,
+} = traceabilityUtilsMod;
+
+async function withMockedFetch(handler, fn) {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  const originalLocalStorage = globalThis.localStorage;
+
+  const calls = [];
+  globalThis.window = {};
+  globalThis.localStorage = {
+    getItem: (key) => (key === 'nova_token' ? 'test-jwt-token-07' : null),
+  };
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    return handler(url, options);
+  };
+
+  try {
+    return await fn(calls);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.window = originalWindow;
+    globalThis.localStorage = originalLocalStorage;
+  }
+}
+
+await (async () => {
+  const asyncTests = [];
+  function itAsync(name, fn) {
+    asyncTests.push({ name, fn });
+  }
+
+  itAsync('07.1.1 Test 1: createLink sends POST with encoded projectId, JWT header, and trimmed payload', async () => {
+    await withMockedFetch(
+      async () => ({
+        ok: true,
+        status: 201,
+        json: async () => ({
+          success: true,
+          data: {
+            id: 'link-1',
+            projectId: 'proj/1',
+            sourceArtifactType: 'REQUIREMENT',
+            sourceArtifactId: 'req-1',
+            targetArtifactType: 'REQUIREMENT',
+            targetArtifactId: 'req-2',
+            linkType: 'DEPENDS_ON',
+            status: 'ACTIVE',
+            description: 'Auth depends on session',
+            createdBy: 'user-1',
+            createdAt: '2026-12-04T10:00:00Z',
+            updatedAt: '2026-12-04T10:00:00Z',
+          },
+        }),
+      }),
+      async (calls) => {
+        const res = await traceabilityApi.createLink('proj/1', {
+          sourceArtifactType: 'REQUIREMENT',
+          sourceArtifactId: ' req-1 ',
+          targetArtifactType: 'REQUIREMENT',
+          targetArtifactId: ' req-2 ',
+          linkType: 'DEPENDS_ON',
+          description: ' Auth depends on session ',
+        });
+        assert.strictEqual(calls.length, 1);
+        assert.ok(calls[0].url.endsWith('/projects/proj%2F1/traceability-links'));
+        assert.strictEqual(calls[0].options.method, 'POST');
+        assert.strictEqual(calls[0].options.headers.Authorization, 'Bearer test-jwt-token-07');
+        const body = JSON.parse(calls[0].options.body);
+        assert.strictEqual(body.sourceArtifactId, 'req-1');
+        assert.strictEqual(body.targetArtifactId, 'req-2');
+        assert.strictEqual(body.description, 'Auth depends on session');
+        assert.strictEqual(res.data.id, 'link-1');
+      }
+    );
+  });
+
+  itAsync('07.1.1 Test 2: listLinks preserves pagination metadata and clamps pageSize to 100', async () => {
+    await withMockedFetch(
+      async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: [{ id: 'l-1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'tc-1', linkType: 'VERIFIED_BY', status: 'ACTIVE' }],
+          meta: { total: 42, page: 1, pageSize: 100 },
+        }),
+      }),
+      async (calls) => {
+        const res = await traceabilityApi.listLinks('p1', { status: 'ACTIVE', page: 1, pageSize: 250 });
+        assert.ok(calls[0].url.includes('/projects/p1/traceability-links?'));
+        assert.ok(calls[0].url.includes('status=ACTIVE'));
+        assert.ok(calls[0].url.includes('page=1'));
+        assert.ok(calls[0].url.includes('pageSize=100'));
+        assert.strictEqual(res.meta.total, 42);
+        assert.strictEqual(res.meta.page, 1);
+        assert.strictEqual(res.meta.pageSize, 100);
+        assert.strictEqual(res.data[0].description, null);
+      }
+    );
+  });
+
+  itAsync('07.1.1 Test 3: getOutgoingLinks, getIncomingLinks, and getLinksByType hit exact routes with query params', async () => {
+    await withMockedFetch(
+      async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: null, meta: {} }),
+      }),
+      async (calls) => {
+        const outRes = await traceabilityApi.getOutgoingLinks('p1', {
+          sourceArtifactType: 'REQUIREMENT',
+          sourceArtifactId: 'req 1',
+          status: 'ACTIVE',
+        });
+        assert.strictEqual(outRes.data.length, 0);
+        assert.ok(calls[0].url.includes('/projects/p1/traceability-links/outgoing?'));
+        assert.ok(calls[0].url.includes('sourceArtifactType=REQUIREMENT'));
+        assert.ok(calls[0].url.includes('sourceArtifactId=req+1'));
+
+        await traceabilityApi.getIncomingLinks('p1', {
+          targetArtifactType: 'TEST_CASE',
+          targetArtifactId: 'TC-99',
+        });
+        assert.ok(calls[1].url.includes('/projects/p1/traceability-links/incoming?'));
+        assert.ok(calls[1].url.includes('targetArtifactType=TEST_CASE'));
+
+        await traceabilityApi.getLinksByType('p1', { linkType: 'BLOCKS', page: 0, pageSize: 20 });
+        assert.ok(calls[2].url.includes('/projects/p1/traceability-links/by-type?'));
+        assert.ok(calls[2].url.includes('linkType=BLOCKS'));
+      }
+    );
+  });
+
+  itAsync('07.1.1 Test 4: getLink, updateLink, deactivateLink, reactivateLink, and deleteLink use exact HTTP verbs', async () => {
+    await withMockedFetch(
+      async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: { id: 'lnk/9', status: 'ACTIVE' } }),
+      }),
+      async (calls) => {
+        await traceabilityApi.getLink('p1', 'lnk/9');
+        assert.ok(calls[0].url.endsWith('/projects/p1/traceability-links/lnk%2F9'));
+        assert.strictEqual(calls[0].options.method, undefined);
+
+        await traceabilityApi.updateLink('p1', 'lnk/9', { description: ' Updated desc ' });
+        assert.strictEqual(calls[1].options.method, 'PATCH');
+        assert.strictEqual(JSON.parse(calls[1].options.body).description, 'Updated desc');
+
+        await traceabilityApi.deactivateLink('p1', 'lnk/9');
+        assert.ok(calls[2].url.endsWith('/projects/p1/traceability-links/lnk%2F9/deactivate'));
+        assert.strictEqual(calls[2].options.method, 'PATCH');
+
+        await traceabilityApi.reactivateLink('p1', 'lnk/9');
+        assert.ok(calls[3].url.endsWith('/projects/p1/traceability-links/lnk%2F9/reactivate'));
+        assert.strictEqual(calls[3].options.method, 'PATCH');
+
+        await traceabilityApi.deleteLink('p1', 'lnk/9');
+        assert.ok(calls[4].url.endsWith('/projects/p1/traceability-links/lnk%2F9'));
+        assert.strictEqual(calls[4].options.method, 'DELETE');
+      }
+    );
+  });
+
+  itAsync('07.1.1 Test 5: Error normalization handles 400, 401, 403, 404, 409, 500, and network failures', async () => {
+    await withMockedFetch(
+      async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          code: 'CONFLICT',
+          message: "Circular dependency detected: Adding a DEPENDS_ON link from 'req-2' to 'req-1' would create a cycle.",
+        }),
+      }),
+      async () => {
+        let caught;
+        try {
+          await traceabilityApi.createLink('p1', {
+            sourceArtifactType: 'REQUIREMENT',
+            sourceArtifactId: 'req-2',
+            targetArtifactType: 'REQUIREMENT',
+            targetArtifactId: 'req-1',
+            linkType: 'DEPENDS_ON',
+          });
+        } catch (err) {
+          caught = err;
+        }
+        const normalized = normalizeTraceabilityError(caught);
+        assert.strictEqual(normalized.status, 409);
+        assert.ok(normalized.userMessage.includes('Circular dependency detected'));
+      }
+    );
+
+    assert.strictEqual(mapTraceabilityApiError(400, 'Invalid combo').status, 400);
+    assert.strictEqual(mapTraceabilityApiError(401).status, 401);
+    assert.strictEqual(mapTraceabilityApiError(403).status, 403);
+    assert.strictEqual(mapTraceabilityApiError(404).status, 404);
+    assert.strictEqual(mapTraceabilityApiError(500).status, 500);
+
+    const netErr = normalizeTraceabilityError(new TypeError('Failed to fetch'));
+    assert.strictEqual(netErr.isNetworkError, true);
+    assert.strictEqual(netErr.code, 'NETWORK_ERROR');
+  });
+
+  for (const t of asyncTests) {
+    total += 1;
+    try {
+      await t.fn();
+      passed += 1;
+      console.log(`  ✓ ${t.name}`);
+    } catch (err) {
+      console.error(`  ✗ ${t.name}`);
+      console.error('   ', err.message);
+      process.exitCode = 1;
+    }
+  }
+})();
+
+it('07.1.1 Test 6: Relationship compatibility rules mirror backend rules accurately', () => {
+  assert.strictEqual(isValidArtifactCombination('DEPENDS_ON', 'REQUIREMENT', 'REQUIREMENT').valid, true);
+  assert.strictEqual(isValidArtifactCombination('DEPENDS_ON', 'REQUIREMENT', 'TEST_CASE').valid, false);
+  assert.strictEqual(isValidArtifactCombination('BLOCKS', 'REQUIREMENT', 'REQUIREMENT').valid, true);
+  assert.strictEqual(isValidArtifactCombination('BLOCKS', 'TEST_CASE', 'REQUIREMENT').valid, false);
+  assert.strictEqual(isValidArtifactCombination('VERIFIED_BY', 'REQUIREMENT', 'TEST_CASE').valid, true);
+  assert.strictEqual(isValidArtifactCombination('VERIFIED_BY', 'REQUIREMENT', 'CODE_REFERENCE').valid, false);
+  assert.strictEqual(isValidArtifactCombination('IMPLEMENTED_BY', 'REQUIREMENT', 'CODE_REFERENCE').valid, true);
+  assert.strictEqual(isValidArtifactCombination('IMPLEMENTED_BY', 'REQUIREMENT', 'GITHUB_COMMIT').valid, true);
+  assert.strictEqual(isValidArtifactCombination('IMPLEMENTED_BY', 'REQUIREMENT', 'GITHUB_PULL_REQUEST').valid, true);
+  assert.strictEqual(isValidArtifactCombination('IMPLEMENTED_BY', 'REQUIREMENT', 'TEST_CASE').valid, false);
+  assert.strictEqual(isValidArtifactCombination('RELATED_TO', 'TEST_CASE', 'GITHUB_COMMIT').valid, true);
+
+  assert.deepStrictEqual(getAllowedTargetArtifactTypes('VERIFIED_BY', 'REQUIREMENT'), ['TEST_CASE']);
+  assert.deepStrictEqual(getAllowedTargetArtifactTypes('IMPLEMENTED_BY', 'REQUIREMENT'), [
+    'CODE_REFERENCE',
+    'GITHUB_COMMIT',
+    'GITHUB_PULL_REQUEST',
+  ]);
+  assert.deepStrictEqual(getAllowedLinkTypes('REQUIREMENT', 'REQUIREMENT'), ['DEPENDS_ON', 'BLOCKS', 'RELATED_TO']);
+});
+
+it('07.1.1 Test 7: Self-link prevention, payload validation, and display labels', () => {
+  assert.strictEqual(isSelfLink('REQUIREMENT', 'req-1', 'REQUIREMENT', ' REQ-1 '), true);
+  assert.strictEqual(isSelfLink('REQUIREMENT', 'req-1', 'TEST_CASE', 'req-1'), false);
+
+  const invalidSelf = validateCreateTraceabilityLinkInput({
+    sourceArtifactType: 'REQUIREMENT',
+    sourceArtifactId: 'req-1',
+    targetArtifactType: 'REQUIREMENT',
+    targetArtifactId: 'req-1',
+    linkType: 'DEPENDS_ON',
+  });
+  assert.strictEqual(invalidSelf.isValid, false);
+  assert.ok(invalidSelf.errors.targetArtifactId.includes('self-referencing'));
+
+  const validInput = validateCreateTraceabilityLinkInput({
+    sourceArtifactType: 'REQUIREMENT',
+    sourceArtifactId: 'req-1',
+    targetArtifactType: 'TEST_CASE',
+    targetArtifactId: 'TC-101',
+    linkType: 'VERIFIED_BY',
+    description: 'Regression test coverage',
+  });
+  assert.strictEqual(validInput.isValid, true);
+
+  assert.strictEqual(getArtifactTypeLabel('GITHUB_PULL_REQUEST'), 'GitHub PR');
+  assert.strictEqual(getLinkTypeLabel('IMPLEMENTED_BY'), 'Implemented By');
+  assert.strictEqual(getLinkStatusLabel('INACTIVE'), 'Inactive');
+  assert.strictEqual(isExternalArtifactType('REQUIREMENT'), false);
+  assert.strictEqual(isExternalArtifactType('TEST_CASE'), true);
 });
 
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
