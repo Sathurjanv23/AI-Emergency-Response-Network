@@ -10,6 +10,18 @@ const AI_BASE = process.env.NEXT_PUBLIC_AI_URL || 'http://localhost:8001';
 
 // ─── Generic Fetch Wrapper ───────────────────────────────────
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function apiFetch<T>(
   endpoint: string,
   options?: RequestInit,
@@ -27,7 +39,11 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: 'Unknown error' }));
-    throw new Error(error.message || `API error: ${res.status}`);
+    throw new ApiError(
+      error.message || `API error: ${res.status}`,
+      res.status,
+      typeof error.code === 'string' ? error.code : undefined
+    );
   }
 
   return res.json();
@@ -379,3 +395,27 @@ export {
   type ApproveRequirementVersionPayload,
   type RejectRequirementVersionPayload,
 } from './requirementVersions';
+
+// ─── ReqTrace Traceability API ────────────────────────────────
+export {
+  traceabilityApi,
+  TRACEABILITY_ARTIFACT_TYPES,
+  TRACEABILITY_LINK_TYPES,
+  TRACEABILITY_LINK_STATUSES,
+  DEFAULT_TRACEABILITY_PAGE_SIZE,
+  MAX_TRACEABILITY_PAGE_SIZE,
+  mapTraceabilityApiError,
+  normalizeTraceabilityError,
+  type TraceabilityArtifactType,
+  type TraceabilityLinkType,
+  type TraceabilityLinkStatus,
+  type TraceabilityLinkItem,
+  type CreateTraceabilityLinkPayload,
+  type UpdateTraceabilityLinkPayload,
+  type TraceabilityPaginationMeta,
+  type ListTraceabilityLinksParams,
+  type OutgoingTraceabilityLinksParams,
+  type IncomingTraceabilityLinksParams,
+  type ByTypeTraceabilityLinksParams,
+  type NormalizedTraceabilityError,
+} from './traceability';
