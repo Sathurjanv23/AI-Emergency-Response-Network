@@ -29,8 +29,10 @@ import {
   Ban,
   FileEdit,
   History,
+  GitBranch,
 } from 'lucide-react';
 import { RequirementVersionTimeline } from './RequirementVersionTimeline';
+import { RequirementRelationshipsPanel } from '@/components/traceability/RequirementRelationshipsPanel';
 
 interface RequirementDetailsViewProps {
   requirement: RequirementItem;
@@ -50,7 +52,7 @@ export function RequirementDetailsView({
   // Modal state for status transitions
   const [targetStatus, setTargetStatus] = useState<RequirementStatus | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'specification' | 'history'>('specification');
+  const [activeTab, setActiveTab] = useState<'specification' | 'history' | 'relationships'>('specification');
 
   const allowedTransitions = getAllowedStatusTransitions(requirement.status) as RequirementStatus[];
 
@@ -180,6 +182,19 @@ export function RequirementDetailsView({
               <History className="w-4 h-4" />
               <span>Version History</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('relationships')}
+              className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-t-lg transition border-b-2 -mb-[5px] ${
+                activeTab === 'relationships'
+                  ? 'border-nova-cyan text-nova-cyan bg-nova-surface2/60'
+                  : 'border-transparent text-nova-text-dim hover:text-nova-text hover:bg-nova-surface2/30'
+              }`}
+            >
+              <GitBranch className="w-4 h-4" />
+              <span>Traceability Links</span>
+            </button>
           </div>
 
           {activeTab === 'specification' ? (
@@ -239,7 +254,7 @@ export function RequirementDetailsView({
                 )}
               </section>
             </>
-          ) : (
+          ) : activeTab === 'history' ? (
             <RequirementVersionTimeline
               projectId={projectId}
               requirementId={requirement.id}
@@ -249,6 +264,11 @@ export function RequirementDetailsView({
                 if (onRequirementUpdated) onRequirementUpdated(updated);
                 if (onStatusUpdated) onStatusUpdated(updated);
               }}
+            />
+          ) : (
+            <RequirementRelationshipsPanel
+              projectId={projectId}
+              requirement={requirement}
             />
           )}
         </div>

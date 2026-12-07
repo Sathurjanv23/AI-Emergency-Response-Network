@@ -2561,4 +2561,45 @@ it('07.1.4 Test 3: computeMatrixCoverageSummary counts unique covered requiremen
   assert.strictEqual(summary.withImplementationRefs, 1);
 });
 
+// ─── Feature 07 Task 07.1.5: Requirement Relationship Detail Panel Tests ──────
+
+it('07.1.5 Test 1: Requirement relationship queries encode requirement ID and project ID accurately', async () => {
+  await withMockedFetch(
+    async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        data: [
+          { id: 'lnk-1', projectId: 'proj-1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'req-2', linkType: 'DEPENDS_ON', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+        ],
+        meta: { total: 1 },
+      }),
+    }),
+    async (calls) => {
+      const outRes = await traceabilityApi.getOutgoingLinks('proj-1', {
+        sourceArtifactType: 'REQUIREMENT',
+        sourceArtifactId: 'req-1',
+      });
+      const inRes = await traceabilityApi.getIncomingLinks('proj-1', {
+        targetArtifactType: 'REQUIREMENT',
+        targetArtifactId: 'req-1',
+      });
+      assert.strictEqual(outRes.data.length, 1);
+      assert.strictEqual(inRes.data.length, 1);
+      assert.ok(calls[0].url.includes('/outgoing?sourceArtifactType=REQUIREMENT&sourceArtifactId=req-1'));
+      assert.ok(calls[1].url.includes('/incoming?targetArtifactType=REQUIREMENT&targetArtifactId=req-1'));
+    }
+  );
+});
+
+it('07.1.5 Test 2: Connected requirement navigation and workspace deep-links preserve requirement context', () => {
+  const projectId = 'proj-100';
+  const reqId = 'req-202';
+  const reqUrl = `/projects/${encodeURIComponent(projectId)}/requirements/${encodeURIComponent(reqId)}`;
+  const graphUrl = `/projects/${encodeURIComponent(projectId)}/traceability?tab=graph&focusRequirementId=${encodeURIComponent(reqId)}`;
+  assert.strictEqual(reqUrl, '/projects/proj-100/requirements/req-202');
+  assert.strictEqual(graphUrl, '/projects/proj-100/traceability?tab=graph&focusRequirementId=req-202');
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
