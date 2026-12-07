@@ -21,6 +21,7 @@ import {
   Lock,
   FileCode,
   ArrowRight,
+  GitBranch,
 } from 'lucide-react';
 
 export default function ProjectDetailsPage() {
@@ -105,6 +106,13 @@ export default function ProjectDetailsPage() {
               >
                 <FileCode className="w-4 h-4" />
                 Requirements
+              </Link>
+              <Link
+                href={`/projects/${project.id}/traceability`}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg border border-nova-border bg-nova-surface hover:bg-nova-surface2 text-nova-text transition"
+              >
+                <GitBranch className="w-4 h-4 text-nova-cyan" />
+                Traceability
               </Link>
               <button
                 onClick={() => setEditModalOpen(true)}

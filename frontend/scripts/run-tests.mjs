@@ -2409,4 +2409,37 @@ it('07.1.1 Test 7: Self-link prevention, payload validation, and display labels'
   assert.strictEqual(isExternalArtifactType('TEST_CASE'), true);
 });
 
+// ─── Feature 07 Task 07.1.2: Traceability Workspace & Navigation Tests ────────
+
+const workspaceMod = loadTsModule('lib/traceability-workspace.ts');
+const { TRACEABILITY_TABS, parseTraceabilityTab, getNextTabOnKeyDown, isStaleRequest } = workspaceMod;
+
+it('07.1.2 Test 1: Workspace tabs include overview, relationships, matrix, and graph', () => {
+  assert.deepStrictEqual(
+    TRACEABILITY_TABS.map((t) => t.id),
+    ['overview', 'relationships', 'matrix', 'graph']
+  );
+});
+
+it('07.1.2 Test 2: parseTraceabilityTab normalizes valid and invalid tab query params', () => {
+  assert.strictEqual(parseTraceabilityTab('matrix'), 'matrix');
+  assert.strictEqual(parseTraceabilityTab(' GRAPH '), 'graph');
+  assert.strictEqual(parseTraceabilityTab('unknown'), 'overview');
+  assert.strictEqual(parseTraceabilityTab(null), 'overview');
+});
+
+it('07.1.2 Test 3: Keyboard navigation cycles tabs on ArrowRight, ArrowLeft, Home, End', () => {
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'ArrowRight'), 'relationships');
+  assert.strictEqual(getNextTabOnKeyDown('graph', 'ArrowRight'), 'overview');
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'ArrowLeft'), 'graph');
+  assert.strictEqual(getNextTabOnKeyDown('matrix', 'Home'), 'overview');
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'End'), 'graph');
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'Enter'), null);
+});
+
+it('07.1.2 Test 4: Stale request guard ignores out-of-order responses on project switch', () => {
+  assert.strictEqual(isStaleRequest(1, 2), true);
+  assert.strictEqual(isStaleRequest(2, 2), false);
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
