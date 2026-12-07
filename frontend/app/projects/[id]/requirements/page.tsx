@@ -28,6 +28,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileCode,
+  GitBranch,
 } from 'lucide-react';
 
 export default function RequirementsListPage() {
@@ -158,6 +159,13 @@ export default function RequirementsListPage() {
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              href={`/projects/${encodeURIComponent(projectId)}/traceability`}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-nova-border bg-nova-surface hover:bg-nova-surface2 text-nova-text transition text-xs sm:text-sm"
+            >
+              <GitBranch className="w-4 h-4 text-nova-cyan" />
+              Traceability
+            </Link>
             <Link
               href={`/projects/${projectId}/requirements/new`}
               className="flex items-center gap-1.5 px-3.5 py-1.5 bg-nova-cyan text-nova-bg font-semibold rounded-lg hover:bg-nova-cyan-dim transition text-xs sm:text-sm shadow-md shadow-nova-cyan/20"
