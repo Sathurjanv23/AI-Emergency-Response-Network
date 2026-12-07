@@ -2442,4 +2442,55 @@ it('07.1.2 Test 4: Stale request guard ignores out-of-order responses on project
   assert.strictEqual(isStaleRequest(2, 2), false);
 });
 
+// ─── Feature 07 Task 07.1.3: Relationship Management & Lifecycle Tests ────────
+
+const relMod = loadTsModule('lib/traceability-relationships.ts');
+const { buildRequirementsLookup, resolveArtifactDisplay, filterTraceabilityLinks, paginateTraceabilityLinks } = relMod;
+
+it('07.1.3 Test 1: resolveArtifactDisplay resolves local requirements and marks external refs unresolved', () => {
+  const reqMap = buildRequirementsLookup([
+    { id: 'req-1', projectId: 'p1', requirementKey: 'REQ-001', title: 'Login Flow', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ]);
+  const resolved = resolveArtifactDisplay('REQUIREMENT', 'req-1', reqMap);
+  assert.strictEqual(resolved.primaryLabel, 'REQ-001');
+  assert.strictEqual(resolved.secondaryLabel, 'Login Flow');
+  assert.strictEqual(resolved.isResolved, true);
+  assert.strictEqual(resolved.isExternal, false);
+
+  const ext = resolveArtifactDisplay('TEST_CASE', 'TC-402', reqMap);
+  assert.strictEqual(ext.primaryLabel, 'TC-402');
+  assert.strictEqual(ext.isExternal, true);
+  assert.strictEqual(ext.isResolved, false);
+  assert.strictEqual(ext.secondaryLabel, 'Unverified external reference');
+});
+
+it('07.1.3 Test 2: filterTraceabilityLinks searches across all project links by key, title, ID, and description', () => {
+  const reqMap = buildRequirementsLookup([
+    { id: 'req-1', projectId: 'p1', requirementKey: 'REQ-001', title: 'OAuth Login', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'req-2', projectId: 'p1', requirementKey: 'REQ-002', title: 'Audit Trail', description: '', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ]);
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'req-2', linkType: 'DEPENDS_ON', status: 'ACTIVE', description: 'Auth needs audit', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-99', linkType: 'VERIFIED_BY', status: 'INACTIVE', description: 'Legacy test', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { searchQuery: 'OAuth' }).length, 2);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { searchQuery: 'REQ-002' }).length, 1);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { linkType: 'VERIFIED_BY' }).length, 1);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { status: 'ACTIVE' }).length, 1);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { status: 'INACTIVE', searchQuery: 'Legacy' }).length, 1);
+});
+
+it('07.1.3 Test 3: paginateTraceabilityLinks slices pages accurately and clamps out-of-range page numbers', () => {
+  const items = Array.from({ length: 35 }, (_, i) => ({ id: `l-${i}` }));
+  const p1 = paginateTraceabilityLinks(items, 1, 15);
+  assert.strictEqual(p1.totalPages, 3);
+  assert.strictEqual(p1.items.length, 15);
+  assert.strictEqual(p1.items[0].id, 'l-0');
+
+  const p3 = paginateTraceabilityLinks(items, 99, 15);
+  assert.strictEqual(p3.page, 3);
+  assert.strictEqual(p3.items.length, 5);
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
