@@ -2409,4 +2409,156 @@ it('07.1.1 Test 7: Self-link prevention, payload validation, and display labels'
   assert.strictEqual(isExternalArtifactType('TEST_CASE'), true);
 });
 
+// ─── Feature 07 Task 07.1.2: Traceability Workspace & Navigation Tests ────────
+
+const workspaceMod = loadTsModule('lib/traceability-workspace.ts');
+const { TRACEABILITY_TABS, parseTraceabilityTab, getNextTabOnKeyDown, isStaleRequest } = workspaceMod;
+
+it('07.1.2 Test 1: Workspace tabs include overview, relationships, matrix, and graph', () => {
+  assert.deepStrictEqual(
+    TRACEABILITY_TABS.map((t) => t.id),
+    ['overview', 'relationships', 'matrix', 'graph']
+  );
+});
+
+it('07.1.2 Test 2: parseTraceabilityTab normalizes valid and invalid tab query params', () => {
+  assert.strictEqual(parseTraceabilityTab('matrix'), 'matrix');
+  assert.strictEqual(parseTraceabilityTab(' GRAPH '), 'graph');
+  assert.strictEqual(parseTraceabilityTab('unknown'), 'overview');
+  assert.strictEqual(parseTraceabilityTab(null), 'overview');
+});
+
+it('07.1.2 Test 3: Keyboard navigation cycles tabs on ArrowRight, ArrowLeft, Home, End', () => {
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'ArrowRight'), 'relationships');
+  assert.strictEqual(getNextTabOnKeyDown('graph', 'ArrowRight'), 'overview');
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'ArrowLeft'), 'graph');
+  assert.strictEqual(getNextTabOnKeyDown('matrix', 'Home'), 'overview');
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'End'), 'graph');
+  assert.strictEqual(getNextTabOnKeyDown('overview', 'Enter'), null);
+});
+
+it('07.1.2 Test 4: Stale request guard ignores out-of-order responses on project switch', () => {
+  assert.strictEqual(isStaleRequest(1, 2), true);
+  assert.strictEqual(isStaleRequest(2, 2), false);
+});
+
+// ─── Feature 07 Task 07.1.3: Relationship Management & Lifecycle Tests ────────
+
+const relMod = loadTsModule('lib/traceability-relationships.ts');
+const { buildRequirementsLookup, resolveArtifactDisplay, filterTraceabilityLinks, paginateTraceabilityLinks } = relMod;
+
+it('07.1.3 Test 1: resolveArtifactDisplay resolves local requirements and marks external refs unresolved', () => {
+  const reqMap = buildRequirementsLookup([
+    { id: 'req-1', projectId: 'p1', requirementKey: 'REQ-001', title: 'Login Flow', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ]);
+  const resolved = resolveArtifactDisplay('REQUIREMENT', 'req-1', reqMap);
+  assert.strictEqual(resolved.primaryLabel, 'REQ-001');
+  assert.strictEqual(resolved.secondaryLabel, 'Login Flow');
+  assert.strictEqual(resolved.isResolved, true);
+  assert.strictEqual(resolved.isExternal, false);
+
+  const ext = resolveArtifactDisplay('TEST_CASE', 'TC-402', reqMap);
+  assert.strictEqual(ext.primaryLabel, 'TC-402');
+  assert.strictEqual(ext.isExternal, true);
+  assert.strictEqual(ext.isResolved, false);
+  assert.strictEqual(ext.secondaryLabel, 'Unverified external reference');
+});
+
+it('07.1.3 Test 2: filterTraceabilityLinks searches across all project links by key, title, ID, and description', () => {
+  const reqMap = buildRequirementsLookup([
+    { id: 'req-1', projectId: 'p1', requirementKey: 'REQ-001', title: 'OAuth Login', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'req-2', projectId: 'p1', requirementKey: 'REQ-002', title: 'Audit Trail', description: '', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ]);
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'req-2', linkType: 'DEPENDS_ON', status: 'ACTIVE', description: 'Auth needs audit', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-99', linkType: 'VERIFIED_BY', status: 'INACTIVE', description: 'Legacy test', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { searchQuery: 'OAuth' }).length, 2);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { searchQuery: 'REQ-002' }).length, 1);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { linkType: 'VERIFIED_BY' }).length, 1);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { status: 'ACTIVE' }).length, 1);
+  assert.strictEqual(filterTraceabilityLinks(links, reqMap, { status: 'INACTIVE', searchQuery: 'Legacy' }).length, 1);
+});
+
+it('07.1.3 Test 3: paginateTraceabilityLinks slices pages accurately and clamps out-of-range page numbers', () => {
+  const items = Array.from({ length: 35 }, (_, i) => ({ id: `l-${i}` }));
+  const p1 = paginateTraceabilityLinks(items, 1, 15);
+  assert.strictEqual(p1.totalPages, 3);
+  assert.strictEqual(p1.items.length, 15);
+  assert.strictEqual(p1.items[0].id, 'l-0');
+
+  const p3 = paginateTraceabilityLinks(items, 99, 15);
+  assert.strictEqual(p3.page, 3);
+  assert.strictEqual(p3.items.length, 5);
+});
+
+// ─── Feature 07 Task 07.1.4: Requirement Traceability Matrix Tests ────────────
+
+const matrixMod = loadTsModule('lib/traceability-matrix.ts');
+const { buildTraceabilityMatrixRows, filterAndSortMatrixRows, computeMatrixCoverageSummary } = matrixMod;
+
+it('07.1.4 Test 1: buildTraceabilityMatrixRows maps outgoing and incoming links into categorized columns', () => {
+  const reqs = [
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-001', title: 'Auth', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r2', projectId: 'p1', requirementKey: 'REQ-002', title: 'Session', description: '', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'r2', linkType: 'DEPENDS_ON', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l3', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r2', targetArtifactType: 'CODE_REFERENCE', targetArtifactId: 'auth.ts', linkType: 'IMPLEMENTED_BY', status: 'INACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  const rowsActive = buildTraceabilityMatrixRows(reqs, links, 'ACTIVE');
+  assert.strictEqual(rowsActive.length, 2);
+  assert.strictEqual(rowsActive[0].dependsOnLinks.length, 1);
+  assert.strictEqual(rowsActive[0].verificationLinks.length, 1);
+  assert.strictEqual(rowsActive[0].activeLinkCount, 2);
+  assert.strictEqual(rowsActive[1].implementationLinks.length, 0);
+  assert.strictEqual(rowsActive[1].activeLinkCount, 1);
+});
+
+it('07.1.4 Test 2: filterAndSortMatrixRows filters by search, UNLINKED, artifactType, and sorts correctly', () => {
+  const reqs = [
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-002', title: 'Beta', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r2', projectId: 'p1', requirementKey: 'REQ-001', title: 'Alpha', description: '', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  const rows = buildTraceabilityMatrixRows(reqs, links, 'ACTIVE');
+  const sortedAsc = filterAndSortMatrixRows(rows, { sortBy: 'requirementKey', sortOrder: 'asc' });
+  assert.strictEqual(sortedAsc[0].requirement.requirementKey, 'REQ-001');
+
+  const unlinkedOnly = filterAndSortMatrixRows(rows, { linkType: 'UNLINKED' });
+  assert.strictEqual(unlinkedOnly.length, 1);
+  assert.strictEqual(unlinkedOnly[0].requirement.id, 'r2');
+
+  const testCaseOnly = filterAndSortMatrixRows(rows, { artifactType: 'TEST_CASE' });
+  assert.strictEqual(testCaseOnly.length, 1);
+  assert.strictEqual(testCaseOnly[0].requirement.id, 'r1');
+});
+
+it('07.1.4 Test 3: computeMatrixCoverageSummary counts unique covered requirements and handles empty datasets', () => {
+  const emptySummary = computeMatrixCoverageSummary([], []);
+  assert.strictEqual(emptySummary.totalRequirements, 0);
+  assert.strictEqual(emptySummary.withActiveLinks, 0);
+
+  const reqs = [
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-001', title: 'A', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r2', projectId: 'p1', requirementKey: 'REQ-002', title: 'B', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'GITHUB_PR', targetArtifactId: 'PR-1', linkType: 'IMPLEMENTED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const summary = computeMatrixCoverageSummary(reqs, links);
+  assert.strictEqual(summary.totalRequirements, 2);
+  assert.strictEqual(summary.withActiveLinks, 1);
+  assert.strictEqual(summary.withoutActiveLinks, 1);
+  assert.strictEqual(summary.withVerificationRefs, 1);
+  assert.strictEqual(summary.withImplementationRefs, 1);
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
