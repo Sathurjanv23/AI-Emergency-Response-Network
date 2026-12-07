@@ -21,6 +21,11 @@ import {
   getLinkStatusLabel,
   getLinkTypeLabel,
 } from '@/lib/traceability-utils';
+import {
+  buildExportFilename,
+  buildRelationshipsCsv,
+  triggerCsvDownload,
+} from '@/lib/traceability-export';
 import { CreateTraceabilityLinkModal } from './CreateTraceabilityLinkModal';
 import { EditTraceabilityLinkModal } from './EditTraceabilityLinkModal';
 import { LinkLifecycleModal } from './LinkLifecycleModal';
@@ -36,6 +41,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Link2,
+  Download,
 } from 'lucide-react';
 
 interface RelationshipsPanelProps {
@@ -103,6 +109,19 @@ export function RelationshipsPanel({
     onRefresh();
   };
 
+  const handleExportCsv = () => {
+    const scopeParts = [
+      statusFilter === 'ALL' ? 'all-statuses' : statusFilter.toLowerCase(),
+      linkTypeFilter === 'ALL' ? 'all-types' : linkTypeFilter.toLowerCase(),
+      searchQuery.trim() ? 'filtered' : 'full',
+    ];
+    const scopeLabel = scopeParts.join('-');
+    const csv = buildRelationshipsCsv(filteredLinks, requirementsMap, scopeLabel);
+    const filename = buildExportFilename(projectId, 'relationships', scopeLabel);
+    triggerCsvDownload(csv, filename);
+    setFeedback(`Exported ${filteredLinks.length} relationships (${scopeLabel}) to ${filename}.`);
+  };
+
   return (
     <div className="space-y-4">
       {/* Action & Filter Toolbar */}
@@ -146,7 +165,16 @@ export function RelationshipsPanel({
           </select>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filteredLinks.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-nova-border bg-nova-surface2 hover:bg-nova-bg text-xs text-nova-text transition disabled:opacity-40"
+          >
+            <Download className="w-3.5 h-3.5 text-nova-cyan" />
+            Export CSV
+          </button>
           <button
             type="button"
             onClick={onRefresh}
