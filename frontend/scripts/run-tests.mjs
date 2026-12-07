@@ -2636,4 +2636,62 @@ it('07.2.1 Test 2: transformToTraceabilityGraph preserves all 5 artifact types, 
   assert.strictEqual(graph.truncated, false);
 });
 
+// ─── Feature 07 Task 07.2.2: Advanced Graph Navigation & Inspection Tests ─────
+
+const { filterLinksForGraph, computeBoundedNeighborhood } = graphMod;
+
+it('07.2.2 Test 1: filterLinksForGraph filters by search, linkType, artifactType, and status', () => {
+  const reqs = [
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-001', title: 'Login', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r2', projectId: 'p1', requirementKey: 'REQ-002', title: 'Session', description: '', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'r2', linkType: 'DEPENDS_ON', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'INACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  assert.strictEqual(filterLinksForGraph(links, reqs, { status: 'ACTIVE' }).length, 1);
+  assert.strictEqual(filterLinksForGraph(links, reqs, { status: 'ALL', artifactType: 'TEST_CASE' }).length, 1);
+  assert.strictEqual(filterLinksForGraph(links, reqs, { status: 'ALL', searchQuery: 'Session' }).length, 1);
+});
+
+it('07.2.2 Test 2: computeBoundedNeighborhood handles cyclic RELATED_TO graphs safely and respects maxVisitedNodes', () => {
+  const cyclicEdges = [
+    { id: 'link:1', source: 'REQUIREMENT:r1', target: 'REQUIREMENT:r2', label: 'Related To', animated: false, data: {} },
+    { id: 'link:2', source: 'REQUIREMENT:r2', target: 'REQUIREMENT:r3', label: 'Related To', animated: false, data: {} },
+    { id: 'link:3', source: 'REQUIREMENT:r3', target: 'REQUIREMENT:r1', label: 'Related To', animated: false, data: {} },
+  ];
+
+  const hop1 = computeBoundedNeighborhood('REQUIREMENT:r1', cyclicEdges, 1, 60);
+  assert.strictEqual(hop1.nodeIds.size, 3);
+  assert.strictEqual(hop1.outgoingEdgeIds.has('link:1'), true);
+  assert.strictEqual(hop1.incomingEdgeIds.has('link:3'), true);
+  assert.strictEqual(hop1.bounded, false);
+
+  const bounded = computeBoundedNeighborhood('REQUIREMENT:r1', cyclicEdges, 2, 2);
+  assert.strictEqual(bounded.nodeIds.size, 2);
+  assert.strictEqual(bounded.bounded, true);
+});
+
+it('07.2.2 Test 3: Large dataset graph transformation bounds rendered links cleanly', () => {
+  const manyLinks = Array.from({ length: 300 }, (_, i) => ({
+    id: `l-${i}`,
+    projectId: 'p1',
+    sourceArtifactType: 'REQUIREMENT',
+    sourceArtifactId: `r-${i}`,
+    targetArtifactType: 'TEST_CASE',
+    targetArtifactId: `TC-${i}`,
+    linkType: 'VERIFIED_BY',
+    status: 'ACTIVE',
+    createdBy: 'u1',
+    createdAt: '',
+    updatedAt: '',
+  }));
+
+  const graph = transformToTraceabilityGraph([], manyLinks);
+  assert.strictEqual(graph.truncated, true);
+  assert.strictEqual(graph.edges.length, 250);
+  assert.strictEqual(graph.totalLinksAvailable, 300);
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);

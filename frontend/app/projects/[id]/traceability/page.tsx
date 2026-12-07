@@ -9,8 +9,15 @@ function TraceabilityPageContent() {
   const searchParams = useSearchParams();
   const projectId = typeof params?.id === 'string' ? params.id : '';
   const initialTab = searchParams?.get('tab');
+  const focusRequirementId = searchParams?.get('focusRequirementId');
 
-  return <TraceabilityWorkspace projectId={projectId} initialTab={initialTab} />;
+  return (
+    <TraceabilityWorkspace
+      projectId={projectId}
+      initialTab={initialTab}
+      initialFocusRequirementId={focusRequirementId}
+    />
+  );
 }
 
 export default function ProjectTraceabilityPage() {

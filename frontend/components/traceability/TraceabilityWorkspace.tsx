@@ -39,6 +39,7 @@ import { TraceabilityGraphPanel } from './TraceabilityGraphPanel';
 interface TraceabilityWorkspaceProps {
   projectId: string;
   initialTab?: string | null;
+  initialFocusRequirementId?: string | null;
 }
 
 const TAB_ICONS: Record<TraceabilityTabId, typeof LayoutDashboard> = {
@@ -48,7 +49,11 @@ const TAB_ICONS: Record<TraceabilityTabId, typeof LayoutDashboard> = {
   graph: Network,
 };
 
-export function TraceabilityWorkspace({ projectId, initialTab }: TraceabilityWorkspaceProps) {
+export function TraceabilityWorkspace({
+  projectId,
+  initialTab,
+  initialFocusRequirementId,
+}: TraceabilityWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<TraceabilityTabId>(() => parseTraceabilityTab(initialTab));
   const [project, setProject] = useState<ProjectItem | null>(null);
   const [links, setLinks] = useState<TraceabilityLinkItem[]>([]);
@@ -382,6 +387,7 @@ export function TraceabilityWorkspace({ projectId, initialTab }: TraceabilityWor
                 projectId={projectId}
                 requirements={requirements}
                 links={links}
+                initialFocusRequirementId={initialFocusRequirementId}
               />
             ) : (
               <div className="p-6 rounded-xl border border-nova-border bg-nova-surface space-y-4">
