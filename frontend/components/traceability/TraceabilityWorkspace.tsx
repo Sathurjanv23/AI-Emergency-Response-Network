@@ -6,6 +6,8 @@ import {
   ProjectItem,
   RequirementItem,
   TraceabilityLinkItem,
+  TraceabilityLinkStatus,
+  TraceabilityLinkType,
   projectsApi,
   requirementsApi,
   traceabilityApi,
@@ -35,6 +37,7 @@ import {
 import { RelationshipsPanel } from './RelationshipsPanel';
 import { TraceabilityMatrixPanel } from './TraceabilityMatrixPanel';
 import { TraceabilityGraphPanel } from './TraceabilityGraphPanel';
+import { TraceabilityOverviewPanel } from './TraceabilityOverviewPanel';
 
 interface TraceabilityWorkspaceProps {
   projectId: string;
@@ -62,6 +65,11 @@ export function TraceabilityWorkspace({
   const [truncated, setTruncated] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<NormalizedTraceabilityError | null>(null);
+  const [matrixFilterShortcut, setMatrixFilterShortcut] = useState<
+    TraceabilityLinkType | 'ALL' | 'UNLINKED'
+  >('ALL');
+  const [relStatusShortcut, setRelStatusShortcut] = useState<TraceabilityLinkStatus | 'ALL'>('ALL');
+  const [relTypeShortcut, setRelTypeShortcut] = useState<TraceabilityLinkType | 'ALL'>('ALL');
 
   const requestSeqRef = useRef<number>(0);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -369,62 +377,43 @@ export function TraceabilityWorkspace({
             )}
 
             {/* Tab Panels */}
-            {activeTab === 'relationships' ? (
+            {activeTab === 'overview' ? (
+              <TraceabilityOverviewPanel
+                requirements={requirements}
+                links={links}
+                onNavigateToMatrix={(filter = 'ALL') => {
+                  setMatrixFilterShortcut(filter);
+                  setActiveTab('matrix');
+                }}
+                onNavigateToRelationships={(statusFilter = 'ALL', linkTypeFilter = 'ALL') => {
+                  setRelStatusShortcut(statusFilter);
+                  setRelTypeShortcut(linkTypeFilter);
+                  setActiveTab('relationships');
+                }}
+              />
+            ) : activeTab === 'relationships' ? (
               <RelationshipsPanel
                 projectId={projectId}
                 links={links}
                 requirements={requirements}
                 onRefresh={loadWorkspaceData}
+                initialStatusFilter={relStatusShortcut}
+                initialLinkTypeFilter={relTypeShortcut}
               />
             ) : activeTab === 'matrix' ? (
               <TraceabilityMatrixPanel
                 projectId={projectId}
                 requirements={requirements}
                 links={links}
+                initialLinkTypeFilter={matrixFilterShortcut}
               />
-            ) : activeTab === 'graph' ? (
+            ) : (
               <TraceabilityGraphPanel
                 projectId={projectId}
                 requirements={requirements}
                 links={links}
                 initialFocusRequirementId={initialFocusRequirementId}
               />
-            ) : (
-              <div className="p-6 rounded-xl border border-nova-border bg-nova-surface space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-semibold text-nova-text">
-                      {TRACEABILITY_TABS.find((t) => t.id === activeTab)?.label} View
-                    </h2>
-                    <p className="text-xs text-nova-text-dim mt-0.5">
-                      {TRACEABILITY_TABS.find((t) => t.id === activeTab)?.description}
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-nova-surface2 border border-nova-border text-nova-text-dim">
-                    <Clock className="w-3.5 h-3.5 text-nova-cyan" />
-                    Module Preview
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
-                  <div className="p-4 rounded-lg bg-nova-bg/60 border border-nova-border">
-                    <span className="text-[11px] uppercase tracking-wider text-nova-text-dim">Project Requirements</span>
-                    <p className="text-2xl font-bold font-display text-nova-text mt-1">{requirements.length}</p>
-                  </div>
-                  <div className="p-4 rounded-lg bg-nova-bg/60 border border-nova-border">
-                    <span className="text-[11px] uppercase tracking-wider text-emerald-400">Active Links</span>
-                    <p className="text-2xl font-bold font-display text-emerald-400 mt-1">{activeCount}</p>
-                  </div>
-                  <div className="p-4 rounded-lg bg-nova-bg/60 border border-nova-border">
-                    <span className="text-[11px] uppercase tracking-wider text-zinc-400">Inactive Links</span>
-                    <p className="text-2xl font-bold font-display text-zinc-400 mt-1">{inactiveCount}</p>
-                  </div>
-                </div>
-
-                <p className="text-xs text-nova-text-dim pt-2 border-t border-nova-border">
-                  Interactive {activeTab} controls are being delivered in the next Feature 07 increments.
-                </p>
-              </div>
             )}
           </div>
         )}

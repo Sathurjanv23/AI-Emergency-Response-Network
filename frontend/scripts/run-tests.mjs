@@ -2694,4 +2694,42 @@ it('07.2.2 Test 3: Large dataset graph transformation bounds rendered links clea
   assert.strictEqual(graph.totalLinksAvailable, 300);
 });
 
+// ─── Feature 07 Task 07.2.3: Coverage Overview & Metrics Tests ────────────────
+
+const coverageMod = loadTsModule('lib/traceability-coverage.ts');
+const { computeProjectTraceabilityCoverage } = coverageMod;
+
+it('07.2.3 Test 1: Zero requirements returns 0% coverage without division by zero', () => {
+  const metrics = computeProjectTraceabilityCoverage([], []);
+  assert.strictEqual(metrics.totalRequirements, 0);
+  assert.strictEqual(metrics.eligibleRequirements, 0);
+  assert.strictEqual(metrics.coveragePercentage, 0);
+  assert.strictEqual(metrics.totalActiveLinks, 0);
+});
+
+it('07.2.3 Test 2: Coverage excludes DEPRECATED requirements and never double-counts duplicate links', () => {
+  const reqs = [
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-1', title: 'A', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r2', projectId: 'p1', requirementKey: 'REQ-2', title: 'B', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r3', projectId: 'p1', requirementKey: 'REQ-3', title: 'Old', description: '', type: 'FUNCTIONAL', priority: 'LOW', status: 'DEPRECATED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'CODE_REFERENCE', targetArtifactId: 'auth.ts', linkType: 'IMPLEMENTED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l3', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r2', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-2', linkType: 'VERIFIED_BY', status: 'INACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  const metrics = computeProjectTraceabilityCoverage(reqs, links);
+  assert.strictEqual(metrics.totalRequirements, 3);
+  assert.strictEqual(metrics.eligibleRequirements, 2);
+  assert.strictEqual(metrics.deprecatedRequirementsExcluded, 1);
+  assert.strictEqual(metrics.requirementsWithActiveLinks, 1);
+  assert.strictEqual(metrics.requirementsWithoutActiveLinks, 1);
+  assert.strictEqual(metrics.coveragePercentage, 50);
+  assert.strictEqual(metrics.totalActiveLinks, 2);
+  assert.strictEqual(metrics.totalInactiveLinks, 1);
+  assert.strictEqual(metrics.verificationReferenceCount, 1);
+  assert.strictEqual(metrics.implementationReferenceCount, 1);
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
