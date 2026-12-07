@@ -201,3 +201,106 @@ export function transformToTraceabilityGraph(
     totalLinksAvailable: links.length,
   };
 }
+
+export interface GraphFilterOptions {
+  searchQuery?: string;
+  linkType?: TraceabilityLinkType | 'ALL';
+  artifactType?: TraceabilityArtifactType | 'ALL';
+  status?: TraceabilityLinkStatus | 'ALL';
+}
+
+export function filterLinksForGraph(
+  links: TraceabilityLinkItem[],
+  requirements: RequirementItem[],
+  options: GraphFilterOptions
+): TraceabilityLinkItem[] {
+  const { searchQuery = '', linkType = 'ALL', artifactType = 'ALL', status = 'ACTIVE' } = options;
+  const reqMap = buildRequirementsLookup(requirements);
+  const q = searchQuery.trim().toLowerCase();
+
+  return links.filter((link) => {
+    if (status !== 'ALL' && link.status !== status) return false;
+    if (linkType !== 'ALL' && link.linkType !== linkType) return false;
+    if (
+      artifactType !== 'ALL' &&
+      link.sourceArtifactType !== artifactType &&
+      link.targetArtifactType !== artifactType
+    ) {
+      return false;
+    }
+    if (!q) return true;
+
+    const src = resolveArtifactDisplay(link.sourceArtifactType, link.sourceArtifactId, reqMap);
+    const tgt = resolveArtifactDisplay(link.targetArtifactType, link.targetArtifactId, reqMap);
+    return (
+      src.primaryLabel.toLowerCase().includes(q) ||
+      (src.secondaryLabel || '').toLowerCase().includes(q) ||
+      tgt.primaryLabel.toLowerCase().includes(q) ||
+      (tgt.secondaryLabel || '').toLowerCase().includes(q) ||
+      link.sourceArtifactId.toLowerCase().includes(q) ||
+      link.targetArtifactId.toLowerCase().includes(q)
+    );
+  });
+}
+
+export interface NeighborhoodResult {
+  nodeIds: Set<string>;
+  edgeIds: Set<string>;
+  incomingEdgeIds: Set<string>;
+  outgoingEdgeIds: Set<string>;
+  bounded: boolean;
+}
+
+/**
+ * Bounded BFS neighborhood exploration around a selected node.
+ * Uses a visited set to safely handle cyclic RELATED_TO relationships without infinite loops.
+ */
+export function computeBoundedNeighborhood(
+  startNodeId: string,
+  edges: GraphEdgeModel[],
+  maxDepth: number = 1,
+  maxVisitedNodes: number = 60
+): NeighborhoodResult {
+  const nodeIds = new Set<string>([startNodeId]);
+  const edgeIds = new Set<string>();
+  const incomingEdgeIds = new Set<string>();
+  const outgoingEdgeIds = new Set<string>();
+  let bounded = false;
+
+  const queue: Array<{ nodeId: string; depth: number }> = [{ nodeId: startNodeId, depth: 0 }];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (current.depth >= maxDepth) continue;
+
+    for (const edge of edges) {
+      const isOutgoing = edge.source === current.nodeId;
+      const isIncoming = edge.target === current.nodeId;
+      if (!isOutgoing && !isIncoming) continue;
+
+      edgeIds.add(edge.id);
+      if (current.nodeId === startNodeId) {
+        if (isOutgoing) outgoingEdgeIds.add(edge.id);
+        if (isIncoming) incomingEdgeIds.add(edge.id);
+      }
+
+      const neighborId = isOutgoing ? edge.target : edge.source;
+      if (!nodeIds.has(neighborId)) {
+        if (nodeIds.size >= maxVisitedNodes) {
+          bounded = true;
+          continue;
+        }
+        nodeIds.add(neighborId);
+        queue.push({ nodeId: neighborId, depth: current.depth + 1 });
+      }
+    }
+  }
+
+  return {
+    nodeIds,
+    edgeIds,
+    incomingEdgeIds,
+    outgoingEdgeIds,
+    bounded,
+  };
+}
