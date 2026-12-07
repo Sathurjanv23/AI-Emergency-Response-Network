@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { RelationshipsPanel } from './RelationshipsPanel';
 import { TraceabilityMatrixPanel } from './TraceabilityMatrixPanel';
+import { TraceabilityGraphPanel } from './TraceabilityGraphPanel';
 
 interface TraceabilityWorkspaceProps {
   projectId: string;
@@ -372,6 +373,12 @@ export function TraceabilityWorkspace({ projectId, initialTab }: TraceabilityWor
               />
             ) : activeTab === 'matrix' ? (
               <TraceabilityMatrixPanel
+                projectId={projectId}
+                requirements={requirements}
+                links={links}
+              />
+            ) : activeTab === 'graph' ? (
+              <TraceabilityGraphPanel
                 projectId={projectId}
                 requirements={requirements}
                 links={links}

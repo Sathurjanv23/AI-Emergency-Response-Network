@@ -2602,4 +2602,38 @@ it('07.1.5 Test 2: Connected requirement navigation and workspace deep-links pre
   assert.strictEqual(graphUrl, '/projects/proj-100/traceability?tab=graph&focusRequirementId=req-202');
 });
 
+// ─── Feature 07 Task 07.2.1: Interactive Traceability Graph Foundation Tests ──
+
+const graphMod = loadTsModule('lib/traceability-graph.ts');
+const { buildGraphNodeId, buildGraphEdgeId, transformToTraceabilityGraph } = graphMod;
+
+it('07.2.1 Test 1: Graph node and edge IDs are deterministic and derived from artifact/link identity', () => {
+  assert.strictEqual(buildGraphNodeId('REQUIREMENT', ' req-1 '), 'REQUIREMENT:req-1');
+  assert.strictEqual(buildGraphNodeId('TEST_CASE', 'TC-101'), 'TEST_CASE:TC-101');
+  assert.strictEqual(buildGraphEdgeId('link-999'), 'link:link-999');
+});
+
+it('07.2.1 Test 2: transformToTraceabilityGraph preserves all 5 artifact types, edge directions, and distinct link types', () => {
+  const reqs = [
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-001', title: 'Auth', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'r2', projectId: 'p1', requirementKey: 'REQ-002', title: 'Session', description: '', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'r2', linkType: 'DEPENDS_ON', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l2', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'r2', linkType: 'RELATED_TO', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l3', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l4', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'CODE_REFERENCE', targetArtifactId: 'auth.ts', linkType: 'IMPLEMENTED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l5', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r2', targetArtifactType: 'GITHUB_COMMIT', targetArtifactId: 'sha-123', linkType: 'IMPLEMENTED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+    { id: 'l6', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r2', targetArtifactType: 'GITHUB_PULL_REQUEST', targetArtifactId: 'PR-33', linkType: 'IMPLEMENTED_BY', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ];
+
+  const graph = transformToTraceabilityGraph(reqs, links);
+  assert.strictEqual(graph.nodes.length, 6);
+  assert.strictEqual(graph.edges.length, 6);
+  // Distinct link types between same r1->r2 are NOT collapsed
+  const r1ToR2 = graph.edges.filter((e) => e.source === 'REQUIREMENT:r1' && e.target === 'REQUIREMENT:r2');
+  assert.strictEqual(r1ToR2.length, 2);
+  assert.strictEqual(graph.truncated, false);
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
