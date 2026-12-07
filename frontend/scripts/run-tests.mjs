@@ -2563,35 +2563,44 @@ it('07.1.4 Test 3: computeMatrixCoverageSummary counts unique covered requiremen
 
 // ─── Feature 07 Task 07.1.5: Requirement Relationship Detail Panel Tests ──────
 
-it('07.1.5 Test 1: Requirement relationship queries encode requirement ID and project ID accurately', async () => {
-  await withMockedFetch(
-    async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        data: [
-          { id: 'lnk-1', projectId: 'proj-1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'req-2', linkType: 'DEPENDS_ON', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
-        ],
-        meta: { total: 1 },
+await (async () => {
+  total += 1;
+  try {
+    await withMockedFetch(
+      async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: [
+            { id: 'lnk-1', projectId: 'proj-1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'req-1', targetArtifactType: 'REQUIREMENT', targetArtifactId: 'req-2', linkType: 'DEPENDS_ON', status: 'ACTIVE', createdBy: 'u1', createdAt: '', updatedAt: '' },
+          ],
+          meta: { total: 1 },
+        }),
       }),
-    }),
-    async (calls) => {
-      const outRes = await traceabilityApi.getOutgoingLinks('proj-1', {
-        sourceArtifactType: 'REQUIREMENT',
-        sourceArtifactId: 'req-1',
-      });
-      const inRes = await traceabilityApi.getIncomingLinks('proj-1', {
-        targetArtifactType: 'REQUIREMENT',
-        targetArtifactId: 'req-1',
-      });
-      assert.strictEqual(outRes.data.length, 1);
-      assert.strictEqual(inRes.data.length, 1);
-      assert.ok(calls[0].url.includes('/outgoing?sourceArtifactType=REQUIREMENT&sourceArtifactId=req-1'));
-      assert.ok(calls[1].url.includes('/incoming?targetArtifactType=REQUIREMENT&targetArtifactId=req-1'));
-    }
-  );
-});
+      async (calls) => {
+        const outRes = await traceabilityApi.getOutgoingLinks('proj-1', {
+          sourceArtifactType: 'REQUIREMENT',
+          sourceArtifactId: 'req-1',
+        });
+        const inRes = await traceabilityApi.getIncomingLinks('proj-1', {
+          targetArtifactType: 'REQUIREMENT',
+          targetArtifactId: 'req-1',
+        });
+        assert.strictEqual(outRes.data.length, 1);
+        assert.strictEqual(inRes.data.length, 1);
+        assert.ok(calls[0].url.includes('/outgoing?sourceArtifactType=REQUIREMENT&sourceArtifactId=req-1'));
+        assert.ok(calls[1].url.includes('/incoming?targetArtifactType=REQUIREMENT&targetArtifactId=req-1'));
+      }
+    );
+    passed += 1;
+    console.log('  ✓ 07.1.5 Test 1: Requirement relationship queries encode requirement ID and project ID accurately');
+  } catch (err) {
+    console.error('  ✗ 07.1.5 Test 1: Requirement relationship queries encode requirement ID and project ID accurately');
+    console.error('   ', err.message);
+    process.exitCode = 1;
+  }
+})();
 
 it('07.1.5 Test 2: Connected requirement navigation and workspace deep-links preserve requirement context', () => {
   const projectId = 'proj-100';
@@ -2770,5 +2779,144 @@ it('07.2.4 Test 2: buildRelationshipsCsv and buildMatrixCsv include export scope
   assert.ok(fname.startsWith('reqtrace-proj-1-matrix-active-unlinked-'));
   assert.ok(fname.endsWith('.csv'));
 });
+
+// ─── Feature 07 Task 07.3.1: End-to-End Integration & Security Tests ──────────
+
+await (async () => {
+  const integrationTests = [];
+  function itInt(name, fn) {
+    integrationTests.push({ name, fn });
+  }
+
+  itInt('07.3.1 Test 1: End-to-end mocked workflow (create -> 409 conflict -> edit -> deactivate -> reactivate -> matrix -> graph -> coverage -> export)', async () => {
+    const reqs = [
+      { id: 'r1', projectId: 'p1', requirementKey: 'REQ-001', title: 'Auth', description: 'Login', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '2026-12-01', updatedAt: '2026-12-01' },
+      { id: 'r2', projectId: 'p1', requirementKey: 'REQ-002', title: 'Session', description: 'Token', type: 'FUNCTIONAL', priority: 'MEDIUM', status: 'DRAFT', createdBy: 'u1', createdAt: '2026-12-01', updatedAt: '2026-12-01' },
+    ];
+    const store = [];
+
+    await withMockedFetch(
+      async (url, options) => {
+        const method = options.method || 'GET';
+        if (method === 'POST' && url.endsWith('/traceability-links')) {
+          const body = JSON.parse(options.body);
+          const dup = store.find(
+            (l) =>
+              l.sourceArtifactId === body.sourceArtifactId &&
+              l.targetArtifactId === body.targetArtifactId &&
+              l.linkType === body.linkType &&
+              l.status === 'ACTIVE'
+          );
+          if (dup) {
+            return { ok: false, status: 409, json: async () => ({ code: 'CONFLICT', message: 'Duplicate active link' }) };
+          }
+          const item = { id: `lnk-${store.length + 1}`, projectId: 'p1', ...body, status: 'ACTIVE', createdBy: 'u1', createdAt: '2026-12-01', updatedAt: '2026-12-01' };
+          store.push(item);
+          return { ok: true, status: 201, json: async () => ({ success: true, data: item }) };
+        }
+        if (method === 'PATCH' && url.endsWith('/deactivate')) {
+          store[0].status = 'INACTIVE';
+          return { ok: true, status: 200, json: async () => ({ success: true, data: store[0] }) };
+        }
+        if (method === 'PATCH' && url.endsWith('/reactivate')) {
+          store[0].status = 'ACTIVE';
+          return { ok: true, status: 200, json: async () => ({ success: true, data: store[0] }) };
+        }
+        if (method === 'PATCH') {
+          const body = JSON.parse(options.body);
+          store[0].description = body.description;
+          return { ok: true, status: 200, json: async () => ({ success: true, data: store[0] }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ success: true, data: store, meta: { total: store.length, page: 0, pageSize: 100 } }) };
+      },
+      async () => {
+        // 1. Create valid link
+        const created = await traceabilityApi.createLink('p1', {
+          sourceArtifactType: 'REQUIREMENT',
+          sourceArtifactId: 'r1',
+          targetArtifactType: 'REQUIREMENT',
+          targetArtifactId: 'r2',
+          linkType: 'DEPENDS_ON',
+          description: 'Initial',
+        });
+        assert.strictEqual(created.data.status, 'ACTIVE');
+
+        // 2. Duplicate link returns 409
+        let conflictErr;
+        try {
+          await traceabilityApi.createLink('p1', {
+            sourceArtifactType: 'REQUIREMENT',
+            sourceArtifactId: 'r1',
+            targetArtifactType: 'REQUIREMENT',
+            targetArtifactId: 'r2',
+            linkType: 'DEPENDS_ON',
+          });
+        } catch (err) {
+          conflictErr = normalizeTraceabilityError(err);
+        }
+        assert.strictEqual(conflictErr.status, 409);
+
+        // 3. Edit description
+        const updated = await traceabilityApi.updateLink('p1', created.data.id, { description: 'Updated rationale' });
+        assert.strictEqual(updated.data.description, 'Updated rationale');
+
+        // 4. Deactivate & Reactivate
+        const deactivated = await traceabilityApi.deactivateLink('p1', created.data.id);
+        assert.strictEqual(deactivated.data.status, 'INACTIVE');
+        const reactivated = await traceabilityApi.reactivateLink('p1', created.data.id);
+        assert.strictEqual(reactivated.data.status, 'ACTIVE');
+
+        // 5. Matrix, Graph, Coverage, CSV Export
+        const all = await traceabilityApi.fetchAllProjectLinks('p1');
+        const matrixRows = buildTraceabilityMatrixRows(reqs, all.items, 'ACTIVE');
+        assert.strictEqual(matrixRows[0].dependsOnLinks.length, 1);
+
+        const graph = transformToTraceabilityGraph(reqs, all.items);
+        assert.strictEqual(graph.nodes.length, 2);
+        assert.strictEqual(graph.edges.length, 1);
+
+        const cov = computeProjectTraceabilityCoverage(reqs, all.items);
+        assert.strictEqual(cov.coveragePercentage, 100);
+
+        const csv = buildMatrixCsv(matrixRows, buildRequirementsLookup(reqs), 'active-all');
+        assert.ok(csv.includes('REQ-001'));
+      }
+    );
+  });
+
+  itInt('07.3.1 Test 2: Security - 401/403 responses never leak data and stale cross-project requests are ignored', async () => {
+    await withMockedFetch(
+      async () => ({
+        ok: false,
+        status: 403,
+        json: async () => ({ code: 'FORBIDDEN', message: 'Access denied' }),
+      }),
+      async () => {
+        let err403;
+        try {
+          await traceabilityApi.listLinks('other-proj');
+        } catch (e) {
+          err403 = normalizeTraceabilityError(e);
+        }
+        assert.strictEqual(err403.status, 403);
+        assert.ok(err403.userMessage.toLowerCase().includes('access denied'));
+      }
+    );
+    assert.strictEqual(isStaleRequest(5, 6), true);
+  });
+
+  for (const t of integrationTests) {
+    total += 1;
+    try {
+      await t.fn();
+      passed += 1;
+      console.log(`  ✓ ${t.name}`);
+    } catch (err) {
+      console.error(`  ✗ ${t.name}`);
+      console.error('   ', err.message);
+      process.exitCode = 1;
+    }
+  }
+})();
 
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);
