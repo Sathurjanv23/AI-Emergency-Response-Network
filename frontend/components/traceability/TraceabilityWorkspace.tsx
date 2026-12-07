@@ -33,6 +33,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { RelationshipsPanel } from './RelationshipsPanel';
+import { TraceabilityMatrixPanel } from './TraceabilityMatrixPanel';
 
 interface TraceabilityWorkspaceProps {
   projectId: string;
@@ -368,6 +369,12 @@ export function TraceabilityWorkspace({ projectId, initialTab }: TraceabilityWor
                 links={links}
                 requirements={requirements}
                 onRefresh={loadWorkspaceData}
+              />
+            ) : activeTab === 'matrix' ? (
+              <TraceabilityMatrixPanel
+                projectId={projectId}
+                requirements={requirements}
+                links={links}
               />
             ) : (
               <div className="p-6 rounded-xl border border-nova-border bg-nova-surface space-y-4">
