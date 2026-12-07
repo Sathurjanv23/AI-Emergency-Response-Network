@@ -2732,4 +2732,43 @@ it('07.2.3 Test 2: Coverage excludes DEPRECATED requirements and never double-co
   assert.strictEqual(metrics.implementationReferenceCount, 1);
 });
 
+// ─── Feature 07 Task 07.2.4: Secure CSV Export & UX Tests ─────────────────────
+
+const exportMod = loadTsModule('lib/traceability-export.ts');
+const { escapeCsvCell, buildExportFilename, buildRelationshipsCsv, buildMatrixCsv } = exportMod;
+
+it('07.2.4 Test 1: escapeCsvCell neutralizes spreadsheet formula injection and handles quotes/newlines/Unicode', () => {
+  assert.strictEqual(escapeCsvCell('=CMD("calc")'), `"'=CMD(""calc"")"`);
+  assert.strictEqual(escapeCsvCell('+1+1'), `'+1+1`);
+  assert.strictEqual(escapeCsvCell('-2*3'), `'-2*3`);
+  assert.strictEqual(escapeCsvCell('@SUM(A1:A2)'), `'@SUM(A1:A2)`);
+  assert.strictEqual(escapeCsvCell('Hello, "World"'), '"Hello, ""World"""');
+  assert.strictEqual(escapeCsvCell('Unicode: தமிழ் / සිංහල / 🚀'), 'Unicode: தமிழ் / සිංහල / 🚀');
+  assert.strictEqual(escapeCsvCell(null), '');
+});
+
+it('07.2.4 Test 2: buildRelationshipsCsv and buildMatrixCsv include export scope and omit secrets', () => {
+  const reqMap = buildRequirementsLookup([
+    { id: 'r1', projectId: 'p1', requirementKey: 'REQ-001', title: '=EvilTitle', description: '', type: 'FUNCTIONAL', priority: 'HIGH', status: 'APPROVED', createdBy: 'u1', createdAt: '', updatedAt: '' },
+  ]);
+  const links = [
+    { id: 'l1', projectId: 'p1', sourceArtifactType: 'REQUIREMENT', sourceArtifactId: 'r1', targetArtifactType: 'TEST_CASE', targetArtifactId: 'TC-1', linkType: 'VERIFIED_BY', status: 'ACTIVE', description: 'Check Unicode ✓', createdBy: 'u1', createdAt: '2026-12-01', updatedAt: '2026-12-02' },
+  ];
+
+  const relCsv = buildRelationshipsCsv(links, reqMap, 'active-all-types');
+  assert.ok(relCsv.includes('Export Scope'));
+  assert.ok(relCsv.includes('active-all-types'));
+  assert.ok(relCsv.includes('Check Unicode ✓'));
+  assert.ok(!relCsv.includes('nova_token'));
+
+  const rows = buildTraceabilityMatrixRows(Array.from(reqMap.values()), links, 'ACTIVE');
+  const matCsv = buildMatrixCsv(rows, reqMap, 'active-all');
+  assert.ok(matCsv.includes("'=EvilTitle"));
+  assert.ok(matCsv.includes('TC-1 [ACTIVE]'));
+
+  const fname = buildExportFilename('proj/1', 'matrix', 'active-unlinked');
+  assert.ok(fname.startsWith('reqtrace-proj-1-matrix-active-unlinked-'));
+  assert.ok(fname.endsWith('.csv'));
+});
+
 console.log(`\nResults: ${passed}/${total} frontend tests passed.`);

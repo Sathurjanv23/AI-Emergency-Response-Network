@@ -19,6 +19,7 @@ import {
 } from '@/lib/traceability-matrix';
 import { buildRequirementsLookup, paginateTraceabilityLinks, resolveArtifactDisplay } from '@/lib/traceability-relationships';
 import { getArtifactTypeLabel, getLinkTypeLabel } from '@/lib/traceability-utils';
+import { buildExportFilename, buildMatrixCsv, triggerCsvDownload } from '@/lib/traceability-export';
 import {
   Search,
   ArrowUpDown,
@@ -30,6 +31,7 @@ import {
   XCircle,
   Table2,
   X,
+  Download,
 } from 'lucide-react';
 
 interface TraceabilityMatrixPanelProps {
@@ -245,6 +247,21 @@ export function TraceabilityMatrixPanel({
             Clear Filters
           </button>
         )}
+
+        <button
+          type="button"
+          disabled={filteredRows.length === 0}
+          onClick={() => {
+            const scopeLabel = `${statusFilter.toLowerCase()}-${linkTypeFilter.toLowerCase()}`;
+            const csv = buildMatrixCsv(filteredRows, requirementsMap, scopeLabel);
+            const filename = buildExportFilename(projectId, 'matrix', scopeLabel);
+            triggerCsvDownload(csv, filename);
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-nova-border bg-nova-surface2 hover:bg-nova-bg text-xs text-nova-text transition disabled:opacity-40"
+        >
+          <Download className="w-3.5 h-3.5 text-nova-cyan" />
+          Export Matrix CSV
+        </button>
       </div>
 
       {/* Matrix Table */}
